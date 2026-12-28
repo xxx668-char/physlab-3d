@@ -1,0 +1,17 @@
+{
+  "name": "格物实验室 PhysLab 3D",
+  "short_name": "PhysLab 3D",
+  "description": "开源全学段交互式 3D 物理教学仿真平台（小学科学至大学物理）",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0D1424",
+  "theme_color": "#1D4ED8",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

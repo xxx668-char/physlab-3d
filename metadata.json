@@ -1,0 +1,6 @@
+{
+  "name": "格物实验室 / PhysLab 3D — 开源全学段3D物理教学仿真平台",
+  "description": "覆盖小学科学、初中物理、高中物理与大学物理的交互式3D物理仿真教学实验室，支持实时力学、光学、电磁学、振动与天体轨道模拟及实验数据CSV/JSON/报告导出。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
