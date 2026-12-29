@@ -4,9 +4,11 @@ import { ParamValues, SimState } from '../physics/types';
 import {
   createContactShadowDisc,
   createGhostTrailManager,
+  createRibbonTrail,
   createRulerTexture,
   SharedLabMaterials,
 } from './materials';
+import { createFluxPulseMaterial, createWaveInterferenceShaderMaterial } from './shaders';
 
 const _dir = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
@@ -161,16 +163,10 @@ export function buildPendulumApparatus(mats: SharedLabMaterials): ApparatusHandl
   );
   group.add(velArrow);
 
-  // Trajectory ribbon
+  // Trajectory glowing ribbon
   const maxPts = 280;
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
-  trailGeo.setDrawRange(0, 0);
-  const trailLine = new THREE.Line(
-    trailGeo,
-    new THREE.LineBasicMaterial({ color: 0x38bdf8 }),
-  );
-  group.add(trailLine);
+  const ribbon = createRibbonTrail(maxPts, 0x38bdf8, mats.isSoftwareGl);
+  group.add(ribbon.group);
 
   group.add(createContactShadowDisc(3.2, mats.shadowTex));
   const ghosts = createGhostTrailManager(group);
@@ -231,16 +227,11 @@ export function buildPendulumApparatus(mats: SharedLabMaterials): ApparatusHandl
         velArrow.visible = false;
       }
 
-      const attr = trailGeo.getAttribute('position') as THREE.BufferAttribute;
-      const count = Math.min(state.trail.length, maxPts);
-      for (let i = 0; i < count; i++) {
-        const p = state.trail[i];
-        attr.setXYZ(i, p.x * 0.9, pivotY + p.y * 0.9, 0.04);
-      }
-      attr.needsUpdate = true;
-      trailGeo.setDrawRange(0, count);
+      ribbon.update(
+        state.trail.map((p) => ({ x: p.x * 0.9, y: pivotY + p.y * 0.9, z: 0.04 })),
+      );
     },
-    captureGhostTrail: () => ghosts.captureFromLine(trailLine),
+    captureGhostTrail: () => ghosts.captureFromLine(ribbon.primaryLine),
     clearGhostTrails: () => ghosts.clear(),
     getDragHandles: () => [
       {
@@ -421,6 +412,18 @@ export function buildCollisionApparatus(
       ghosts1.clear();
       ghosts2.clear();
     },
+    getDragHandles: () => [
+      {
+        object: ball2,
+        cursor: 'grab',
+        hint: '前后拖动 B 球调节二维碰撞偏心距 b',
+        dragPlaneNormal: new THREE.Vector3(0, 1, 0),
+        onDrag(worldPoint) {
+          const b = Math.round(Math.max(0, Math.min(0.75, Math.abs(worldPoint.z))) * 20) / 20;
+          return { impactOffset: b };
+        },
+      },
+    ],
   };
 }
 
@@ -540,6 +543,20 @@ export function buildInclineApparatus(
     setOverlayOptions({ showRuler }) {
       if (typeof showRuler === 'boolean') rampRuler.visible = showRuler;
     },
+    getDragHandles: () => [
+      {
+        object: rampDeck,
+        cursor: 'grab',
+        hint: '上下拖动斜面调节倾角 θ',
+        dragPlaneNormal: new THREE.Vector3(0, 0, 1),
+        onDrag(worldPoint) {
+          const dx = Math.max(0.5, 4.0 - worldPoint.x);
+          const dy = Math.max(0.1, worldPoint.y - 0.24);
+          const deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+          return { angle: Math.max(5, Math.min(60, deg)) };
+        },
+      },
+    ],
   };
 }
 
@@ -633,10 +650,11 @@ export function buildInductionApparatus(
   sPole.position.x = -0.55;
   sPole.castShadow = true;
   magnetGroup.add(sPole);
+  const fluxHandle = createFluxPulseMaterial(0x38bdf8, mats.isSoftwareGl);
   for (const r of [0.58, 0.82]) {
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(r, 0.018, 8, 32),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 }),
+      new THREE.TorusGeometry(r, 0.022, 8, 32),
+      fluxHandle.material,
     );
     ring.rotation.y = Math.PI / 2;
     magnetGroup.add(ring);
@@ -663,6 +681,7 @@ export function buildInductionApparatus(
       const glow = Math.min(2.6, Math.abs(emf) * 0.45);
       bulbGlassMat.emissiveIntensity = glow;
       coilMat.emissiveIntensity = Math.min(1.5, Math.abs(current) * 0.25);
+      fluxHandle.setTime(state.t, 0.5 + Math.abs(current) * 0.7);
     },
     getDragHandles: () => [
       {
@@ -704,19 +723,12 @@ export function buildWavesApparatus(mats: SharedLabMaterials): ApparatusHandle {
   wallBot.position.set(-3.4, 1.55, 2.0);
   doubleSlitGroup.add(wallBot);
 
-  // Dynamic 3D ripple interference surface
-  const segX = 48;
-  const segZ = 36;
+  // Dynamic 3D ripple interference surface (GPU GLSL shader with software WebGL fallback)
+  const segX = 56;
+  const segZ = 42;
   const rippleGeo = new THREE.PlaneGeometry(7.0, 5.8, segX, segZ);
-  const rippleMat = new THREE.MeshStandardMaterial({
-    color: 0x22c55e,
-    roughness: 0.25,
-    metalness: 0.2,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.85,
-  });
-  const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
+  const waveShader = createWaveInterferenceShaderMaterial(mats.isSoftwareGl);
+  const rippleMesh = new THREE.Mesh(rippleGeo, waveShader.material);
   rippleMesh.rotation.x = -Math.PI / 2;
   rippleMesh.position.set(0.2, 1.25, 0);
   doubleSlitGroup.add(rippleMesh);
@@ -797,23 +809,34 @@ export function buildWavesApparatus(mats: SharedLabMaterials): ApparatusHandle {
       standingGroup.visible = mode === 1;
 
       if (mode === 0) {
-        rippleMat.color.setRGB(cr / 255, cg / 255, cb / 255);
         const kWave = (650 / wl) * 3.8;
         const slitHalf = 0.45 + d * 0.65;
         wallMid.scale.z = slitHalf * 1.15;
-        const omega = 4.2;
-        const posAttr = rippleGeo.getAttribute('position') as THREE.BufferAttribute;
-        for (let i = 0; i < posAttr.count; i++) {
-          const lx = posAttr.getX(i); // maps to world X - 0.2
-          const ly = posAttr.getY(i); // maps to world -Z
-          const dx = lx + 3.6;
-          const r1 = Math.hypot(dx, ly - slitHalf);
-          const r2 = Math.hypot(dx, ly + slitHalf);
-          const amp = 0.22 * (Math.sin(kWave * r1 - omega * state.t) / Math.sqrt(r1 + 0.8) + Math.sin(kWave * r2 - omega * state.t) / Math.sqrt(r2 + 0.8));
-          posAttr.setZ(i, amp);
+        const screenX = 1.6 + ((L - 1.0) / 3.0) * 2.5;
+        screenMesh.position.x = screenX;
+        screenFrame.position.x = screenX + 0.09;
+
+        _color.setRGB(cr / 255, cg / 255, cb / 255);
+        waveShader.updateUniforms(state.t, kWave, slitHalf, _color);
+
+        if (!waveShader.isGpuShader) {
+          const omega = 4.2;
+          const posAttr = rippleGeo.getAttribute('position') as THREE.BufferAttribute;
+          for (let i = 0; i < posAttr.count; i++) {
+            const lx = posAttr.getX(i);
+            const ly = posAttr.getY(i);
+            const dx = lx + 3.6;
+            const r1 = Math.hypot(dx, ly - slitHalf);
+            const r2 = Math.hypot(dx, ly + slitHalf);
+            const amp =
+              0.22 *
+              (Math.sin(kWave * r1 - omega * state.t) / Math.sqrt(r1 + 0.8) +
+                Math.sin(kWave * r2 - omega * state.t) / Math.sqrt(r2 + 0.8));
+            posAttr.setZ(i, amp);
+          }
+          posAttr.needsUpdate = true;
+          rippleGeo.computeVertexNormals();
         }
-        posAttr.needsUpdate = true;
-        rippleGeo.computeVertexNormals();
 
         const fringeKey = `${wl}-${d}-${L}`;
         if (fringeKey !== lastFringeKey) {
@@ -865,6 +888,18 @@ export function buildWavesApparatus(mats: SharedLabMaterials): ApparatusHandle {
         }
       }
     },
+    getDragHandles: () => [
+      {
+        object: screenMesh,
+        cursor: 'grab',
+        hint: '左右拖动接收屏调节缝屏距离 L',
+        dragPlaneNormal: new THREE.Vector3(0, 1, 0),
+        onDrag(worldPoint) {
+          const lNext = Math.round(Math.max(1.0, Math.min(4.0, 1.0 + ((worldPoint.x - 1.6) / 2.5) * 3.0)) * 10) / 10;
+          return { screenDist: lNext };
+        },
+      },
+    ],
   };
 }
 
@@ -982,5 +1017,18 @@ export function buildGasApparatus(
       const pFrac = Math.max(0, Math.min(1, pVal / 600));
       gaugeNeedle.rotation.z = 0.85 - pFrac * 1.7;
     },
+    getDragHandles: () => [
+      {
+        object: pistonPlate,
+        cursor: 'grab',
+        hint: '左右拖动黄铜活塞压缩或膨胀容积 V',
+        dragPlaneNormal: new THREE.Vector3(0, 0, 1),
+        onDrag(worldPoint) {
+          const boxW = Math.max(2.0, Math.min(6.4, (worldPoint.x - 0.09) * 2));
+          const vol = Math.round((2.0 + ((boxW - 2.0) / 4.4) * 6.0) * 5) / 5;
+          return { volumeBox: Math.max(2.0, Math.min(8.0, vol)) };
+        },
+      },
+    ],
   };
 }

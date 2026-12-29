@@ -5,6 +5,7 @@ import { ParamValues, SimState } from '../physics/types';
 import {
   createContactShadowDisc,
   createGhostTrailManager,
+  createRibbonTrail,
   createRulerTexture,
   SharedLabMaterials,
 } from './materials';
@@ -156,17 +157,10 @@ export function buildProjectileApparatus(
   landingMarker.visible = false;
   group.add(landingMarker);
 
-  // 3D Parabolic Trajectory Line
+  // 3D Parabolic Trajectory Glowing Ribbon
   const maxPts = 280;
-  const positions = new Float32Array(maxPts * 3);
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  trailGeo.setDrawRange(0, 0);
-  const trailLine = new THREE.Line(
-    trailGeo,
-    new THREE.LineBasicMaterial({ color: 0x60a5fa, linewidth: 2 }),
-  );
-  group.add(trailLine);
+  const ribbon = createRibbonTrail(maxPts, 0x60a5fa, mats.isSoftwareGl);
+  group.add(ribbon.group);
 
   // Ground shadow projection beneath ball
   const ballShadow = createContactShadowDisc(0.55, mats.shadowTex, 0.065);
@@ -210,19 +204,14 @@ export function buildProjectileApparatus(
         landingMarker.visible = false;
       }
 
-      const attr = trailGeo.getAttribute('position') as THREE.BufferAttribute;
-      const count = Math.min(state.trail.length, maxPts);
-      for (let i = 0; i < count; i++) {
-        const p = state.trail[i];
-        attr.setXYZ(i, p.x, Math.max(0.12, p.y + 0.28), p.z);
-      }
-      attr.needsUpdate = true;
-      trailGeo.setDrawRange(0, count);
+      ribbon.update(
+        state.trail.map((p) => ({ x: p.x, y: Math.max(0.12, p.y + 0.28), z: p.z })),
+      );
     },
     setOverlayOptions({ showRuler }) {
       if (typeof showRuler === 'boolean') scaleStrip.visible = showRuler;
     },
-    captureGhostTrail: () => ghosts.captureFromLine(trailLine),
+    captureGhostTrail: () => ghosts.captureFromLine(ribbon.primaryLine),
     clearGhostTrails: () => ghosts.clear(),
     getDragHandles: () => [
       {
@@ -623,6 +612,24 @@ export function buildBuoyancyApparatus(
     setOverlayOptions({ showRuler }) {
       if (typeof showRuler === 'boolean') scalePlate.visible = showRuler;
     },
+    getDragHandles: () => [
+      {
+        object: blockGroup,
+        cursor: 'grab',
+        hint: '上下拖动实验物块浸入或提起释放',
+        dragPlaneNormal: new THREE.Vector3(0, 0, 1),
+        onDragState(worldPoint, state) {
+          const nextY = Math.max(0.55, Math.min(4.2, worldPoint.y - 0.16));
+          return {
+            ...state,
+            blockY: nextY,
+            blockVy: 0,
+            statusText: '手动托举物块',
+            statusLevel: 'caution',
+          };
+        },
+      },
+    ],
   };
 }
 

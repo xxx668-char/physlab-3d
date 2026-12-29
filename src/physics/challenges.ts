@@ -592,6 +592,300 @@ export const EXPERIMENT_CHALLENGES: ExperimentChallenge[] = [
       };
     },
   },
+  // 15. Prism
+  {
+    id: 'prism-min-dev',
+    experimentId: 'prism',
+    titleZh: '寻获最小偏向角对称光路',
+    titleEn: 'Minimum Deviation Alignment',
+    goalZh: '调节入射角 θi 使总偏向角 δ 与最小偏向角 δm 之差 |δ − δm| ≤ 0.8°',
+    goalEn: 'Tune θi so |δ − δm| ≤ 0.8° without triggering TIR',
+    hintZh: '在默认 60° 玻璃三棱镜下将入射角滑至约 49°–51°',
+    hintEn: 'For a 60° glass prism, try θi around 49°–51°',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.max(1.01, metrics.nIndex ?? 1.5);
+      const crit = metrics.critDeg ?? 41.8;
+      const radI = ((params.angleInc ?? 48) * Math.PI) / 180;
+      const r1Deg = (Math.asin(Math.min(0.9999, Math.sin(radI) / n)) * 180) / Math.PI;
+      const r2Deg = (params.apexAngle ?? 60) - r1Deg;
+      const isTir = r2Deg >= crit;
+      const diff = Math.abs((metrics.deviationDeg ?? 99) - (metrics.minDevDeg ?? 0));
+      const passed = !isTir && diff <= 0.8;
+      return {
+        passed,
+        statusZh: isTir ? '当前处于全反射状态' : `|δ − δm| = ${diff.toFixed(2)}°`,
+        statusEn: isTir ? 'Currently in TIR' : `|δ − δm| = ${diff.toFixed(2)}°`,
+      };
+    },
+  },
+  {
+    id: 'prism-tir',
+    experimentId: 'prism',
+    titleZh: '触发全内反射临界角',
+    titleEn: 'Trigger Total Internal Reflection',
+    goalZh: '减小入射角或提高折射率，令棱镜第二面内部入射角 r₂ ≥ θc 发生全反射',
+    goalEn: 'Lower θi or raise n₀ so internal angle r₂ ≥ θc triggers TIR',
+    hintZh: '选择“小入射角全内反射 (TIR)”预设或调低入射角至 22° 以下',
+    hintEn: 'Try the TIR preset or reduce θi below 22°',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.max(1.01, metrics.nIndex ?? 1.5);
+      const crit = metrics.critDeg ?? 41.8;
+      const radI = ((params.angleInc ?? 48) * Math.PI) / 180;
+      const r1Deg = (Math.asin(Math.min(0.9999, Math.sin(radI) / n)) * 180) / Math.PI;
+      const r2Deg = (params.apexAngle ?? 60) - r1Deg;
+      const passed = r2Deg >= crit;
+      return {
+        passed,
+        statusZh: `r₂ = ${r2Deg.toFixed(1)}°, θc = ${crit.toFixed(1)}°`,
+        statusEn: `r₂ = ${r2Deg.toFixed(1)}°, θc = ${crit.toFixed(1)}°`,
+      };
+    },
+  },
+  // 16. AC Generator
+  {
+    id: 'acgen-high-rms',
+    experimentId: 'ac-generator',
+    titleZh: '高有效值交流输出',
+    titleEn: 'High RMS AC Output',
+    goalZh: '提高匝数、磁感应强度或角速度，使有效电动势 Erms ≥ 80 V',
+    goalEn: 'Tune N, B, A, or ω to achieve Erms ≥ 80 V',
+    hintZh: '峰值电动势 Em = NBAω，有效值 Erms = Em / √2',
+    hintEn: 'Peak Em = NBAω and Erms = Em / √2',
+    evaluate: ({ metrics }) => {
+      const rms = metrics.rmsEmf ?? 0;
+      const passed = rms >= 80;
+      return {
+        passed,
+        statusZh: `当前 Erms = ${rms.toFixed(1)} V`,
+        statusEn: `Current Erms = ${rms.toFixed(1)} V`,
+      };
+    },
+  },
+  {
+    id: 'acgen-quadrature-check',
+    experimentId: 'ac-generator',
+    titleZh: '手摇检验零磁通平面',
+    titleEn: 'Manual Zero-Flux Position',
+    goalZh: '进入手动模式 (ω = 0) 并将线圈旋至平行磁感线位置 (|Φ| ≤ 5 mWb)',
+    goalEn: 'Set ω = 0 and rotate armature parallel to B-field (|Φ| ≤ 5 mWb)',
+    hintZh: '在 3D 视口直接拖动转子至 90° 或 270° 位置',
+    hintEn: 'Drag the 3D rotor to 90° or 270°',
+    evaluate: ({ params, metrics }) => {
+      const manual = (params.omega ?? 1) < 0.05;
+      const flux = Math.abs(metrics.flux ?? 999);
+      const passed = manual && flux <= 5;
+      return {
+        passed,
+        statusZh: `${manual ? '手动模式' : '自动旋转'}, |Φ| = ${flux.toFixed(1)} mWb`,
+        statusEn: `${manual ? 'Manual' : 'Auto'}, |Φ| = ${flux.toFixed(1)} mWb`,
+      };
+    },
+  },
+  // 17. Pulley
+  {
+    id: 'pulley-ideal-4',
+    experimentId: 'pulley',
+    titleZh: '四股重型高效率起吊',
+    titleEn: '4-Strand Heavy Lift',
+    goalZh: '使用 4 股绕绳 (n = 4) 吊起 ≥ 12 kg 重物，且机械效率 η ≥ 85%',
+    goalEn: 'Use n = 4 strands to lift m ≥ 12 kg with efficiency η ≥ 85%',
+    hintZh: '增大物重可提高机械效率，或选择“四股重型滑轮组”预设',
+    hintEn: 'Heavier loads raise efficiency; try the 4-strand heavy preset',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.round(params.strands ?? 1);
+      const m = params.loadMass ?? 0;
+      const eff = metrics.efficiency ?? 0;
+      const passed = n === 4 && m >= 12 && eff >= 85;
+      return {
+        passed,
+        statusZh: `n = ${n}, m = ${m.toFixed(1)} kg, η = ${eff.toFixed(1)}%`,
+        statusEn: `n = ${n}, m = ${m.toFixed(1)} kg, η = ${eff.toFixed(1)}%`,
+      };
+    },
+  },
+  {
+    id: 'pulley-ideal-100',
+    experimentId: 'pulley',
+    titleZh: '理想无损 100% 滑轮组',
+    titleEn: 'Ideal 100% Efficiency Rig',
+    goalZh: '在动滑轮模式 (n ≥ 2) 下消除自重与摩擦，令 η ≥ 99.5%',
+    goalEn: 'With n ≥ 2 strands, eliminate mass and friction so η ≥ 99.5%',
+    hintZh: '将动滑轮质量 m动 调为 0 kg，传动效率因子 ηf 调为 1.00',
+    hintEn: 'Set pulleyMass = 0 kg and frictionEff = 1.00',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.round(params.strands ?? 1);
+      const eff = metrics.efficiency ?? 0;
+      const passed = n >= 2 && eff >= 99.5;
+      return {
+        passed,
+        statusZh: `n = ${n} 股, η = ${eff.toFixed(1)}%`,
+        statusEn: `n = ${n} strands, η = ${eff.toFixed(1)}%`,
+      };
+    },
+  },
+  // 18. Newton's Cradle
+  {
+    id: 'cradle-two-balls',
+    experimentId: 'newtons-cradle',
+    titleZh: '双球弹性冲量链传递',
+    titleEn: 'Two-Ball Elastic Transfer',
+    goalZh: '拉起 ≥ 2 颗钢球、保持完全弹性 (e ≥ 0.98) 并运行采集 ≥ 20 组数据',
+    goalEn: 'Pull ≥ 2 balls with e ≥ 0.98 and collect ≥ 20 samples',
+    hintZh: '切换“双球对称传递”预设并点击运行观察右侧弹起两球',
+    hintEn: 'Select the 2-ball preset and run to watch symmetric rebound',
+    evaluate: ({ params, samples }) => {
+      const k = Math.round(params.pullCount ?? 1);
+      const e = params.restitution ?? 0;
+      const passed = k >= 2 && e >= 0.98 && samples.length >= 20;
+      return {
+        passed,
+        statusZh: `k = ${k}, e = ${e.toFixed(2)}, 采样 ${samples.length}/20`,
+        statusEn: `k = ${k}, e = ${e.toFixed(2)}, samples ${samples.length}/20`,
+      };
+    },
+  },
+  {
+    id: 'cradle-inelastic-decay',
+    experimentId: 'newtons-cradle',
+    titleZh: '观测非弹性机械能衰减',
+    titleEn: 'Inelastic Energy Decay',
+    goalZh: '将恢复系数调至 e ≤ 0.88 并运行采样 ≥ 20 组',
+    goalEn: 'Lower restitution to e ≤ 0.88 and collect ≥ 20 samples',
+    hintZh: '观察“图表”页中总机械能 E 随每次撞击阶梯下降',
+    hintEn: 'Watch total energy E step down in the chart tab',
+    evaluate: ({ params, samples }) => {
+      const e = params.restitution ?? 1;
+      const passed = e <= 0.88 && samples.length >= 20;
+      return {
+        passed,
+        statusZh: `e = ${e.toFixed(2)}, 采样 ${samples.length}/20`,
+        statusEn: `e = ${e.toFixed(2)}, samples ${samples.length}/20`,
+      };
+    },
+  },
+  // 19. Doppler
+  {
+    id: 'doppler-double-freq',
+    experimentId: 'doppler',
+    titleZh: '亚音速频率翻倍 (0.5 Mach)',
+    titleEn: 'Subsonic Frequency Doubling',
+    goalZh: '保持亚音速 (M < 1) 并调节声源速率，使接近频率 f+ ≥ 2·f₀',
+    goalEn: 'In subsonic mode (M < 1), achieve approaching frequency f+ ≥ 2·f₀',
+    hintZh: '当 vs = 0.5c 时，f+ = f₀·c/(c − 0.5c) = 2f₀',
+    hintEn: 'When vs = 0.5c, approaching frequency doubles to 2f₀',
+    evaluate: ({ params, metrics }) => {
+      const f0 = params.emitFreq ?? 440;
+      const mach = metrics.mach ?? 0;
+      const fPlus = metrics.freqApproach ?? 0;
+      const passed = mach < 1 && fPlus >= 2 * f0 - 0.5;
+      return {
+        passed,
+        statusZh: `M = ${mach.toFixed(2)}, f+ = ${fPlus.toFixed(0)} Hz (目标 ≥ ${2 * f0})`,
+        statusEn: `M = ${mach.toFixed(2)}, f+ = ${fPlus.toFixed(0)} Hz`,
+      };
+    },
+  },
+  {
+    id: 'doppler-mach-cone',
+    experimentId: 'doppler',
+    titleZh: '突破音障生成 3D 马赫锥',
+    titleEn: 'Supersonic 3D Mach Cone',
+    goalZh: '将声源加速至 M ≥ 1.50，使马赫半锥角 α ≤ 42°',
+    goalEn: 'Accelerate source to M ≥ 1.50 so Mach half-angle α ≤ 42°',
+    hintZh: '选择“2倍超音速马赫锥”预设或把声源速率调至 520 m/s 以上',
+    hintEn: 'Pick the 2.0 Mach preset or raise sourceSpeed above 520 m/s',
+    evaluate: ({ metrics }) => {
+      const mach = metrics.mach ?? 0;
+      const ang = metrics.machAngleDeg ?? 90;
+      const passed = mach >= 1.5 && ang <= 42;
+      return {
+        passed,
+        statusZh: `M = ${mach.toFixed(2)}, α = ${ang.toFixed(1)}°`,
+        statusEn: `M = ${mach.toFixed(2)}, α = ${ang.toFixed(1)}°`,
+      };
+    },
+  },
+  // 20. Rutherford
+  {
+    id: 'ruth-backscatter',
+    experimentId: 'rutherford',
+    titleZh: '观测 α 粒子大角背散射',
+    titleEn: 'Large-Angle Backscattering',
+    goalZh: '减小瞄准距 b 并运行仿真，观测到偏转角 θ ≥ 90° 的反冲轨迹',
+    goalEn: 'Lower impact parameter b and observe scattering angle θ ≥ 90°',
+    hintZh: '选择“近正碰大角反冲 (b=0.25)”预设并点击运行',
+    hintEn: 'Select the backscatter preset (b=0.25) and run',
+    evaluate: ({ metrics }) => {
+      const deg = metrics.scatterDeg ?? 0;
+      const passed = deg >= 90;
+      return {
+        passed,
+        statusZh: `当前偏转角 θ = ${deg.toFixed(1)}°`,
+        statusEn: `Scattering angle θ = ${deg.toFixed(1)}°`,
+      };
+    },
+  },
+  {
+    id: 'ruth-match-theory',
+    experimentId: 'rutherford',
+    titleZh: '数值轨道校验卢瑟福公式',
+    titleEn: 'Verify Rutherford Formula',
+    goalZh: '完成散射飞行 (采样 ≥ 15 组) 且数值角与解析角误差 |θ − θ理| ≤ 3.0°',
+    goalEn: 'Run ≥ 15 samples and match analytical angle within |θ − θ_theory| ≤ 3.0°',
+    hintZh: '让默认金箔散射运行约 3 秒直至 α 粒子飞离金核区域',
+    hintEn: 'Let the default gold-foil run proceed until the particle exits',
+    evaluate: ({ metrics, samples }) => {
+      const diff = Math.abs((metrics.scatterDeg ?? 0) - (metrics.analyticalDeg ?? 99));
+      const passed = samples.length >= 15 && diff <= 3.0;
+      return {
+        passed,
+        statusZh: `误差 |θ−θ理| = ${diff.toFixed(1)}°, 采样 ${samples.length}/15`,
+        statusEn: `Error = ${diff.toFixed(1)}°, samples ${samples.length}/15`,
+      };
+    },
+  },
+  // 21. Quantum Well
+  {
+    id: 'qwell-high-level',
+    experimentId: 'quantum-well',
+    titleZh: '跃迁至高能级量子态',
+    titleEn: 'High-Energy Excited State',
+    goalZh: '调节主量子数 n ≥ 4 与势阱宽度 L，令本征能量 En ≥ 6.0 eV',
+    goalEn: 'Set n ≥ 4 and tune well width L so eigenenergy En ≥ 6.0 eV',
+    hintZh: '本征能级满足 En ∝ n² / L²，增大 n 或收窄 L 均会大幅提升能量',
+    hintEn: 'Since En ∝ n² / L², increase n or narrow well width L',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.round(params.quantumN ?? 1);
+      const en = metrics.energyEv ?? 0;
+      const passed = n >= 4 && en >= 6.0;
+      return {
+        passed,
+        statusZh: `n = ${n}, En = ${en.toFixed(2)} eV`,
+        statusEn: `n = ${n}, En = ${en.toFixed(2)} eV`,
+      };
+    },
+  },
+  {
+    id: 'qwell-three-peaks',
+    experimentId: 'quantum-well',
+    titleZh: '宽势阱三波峰归一化验证',
+    titleEn: 'Wide-Well n=3 Normalization',
+    goalZh: '设置 n = 3（2 个内部节点）且势阱宽度 L ≥ 1.5 nm，验证 ∫|ψ|²dx = 1',
+    goalEn: 'Set n = 3 (2 internal nodes) with L ≥ 1.5 nm and verify normalization',
+    hintZh: '调节主量子数滑块至 3 并拉宽势阱 L ≥ 1.5 nm',
+    hintEn: 'Set quantumN = 3 and widen wellWidth to at least 1.5 nm',
+    evaluate: ({ params, metrics }) => {
+      const n = Math.round(params.quantumN ?? 1);
+      const L = params.wellWidth ?? 1.0;
+      const norm = metrics.normIntegral ?? 0;
+      const passed = n === 3 && L >= 1.5 && Math.abs(norm - 1) < 0.01;
+      return {
+        passed,
+        statusZh: `n = ${n}, L = ${L.toFixed(1)} nm, ∫|ψ|² = ${norm.toFixed(4)}`,
+        statusEn: `n = ${n}, L = ${L.toFixed(1)} nm, ∫|ψ|² = ${norm.toFixed(4)}`,
+      };
+    },
+  },
 ];
 
 export function getChallengesForExperiment(experimentId: string): ExperimentChallenge[] {

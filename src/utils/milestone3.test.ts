@@ -64,8 +64,8 @@ test('URL share encodes, decodes, clamps bounds, and rejects unknown experiments
   assert.equal(invalid.experimentId, undefined);
 });
 
-test('all 14 experiments provide at least 2 challenges and evaluators work correctly', () => {
-  assert.equal(EXPERIMENTS.length, 14);
+test('all 21 experiments provide at least 2 challenges and evaluators work correctly', () => {
+  assert.equal(EXPERIMENTS.length, 21);
   for (const exp of EXPERIMENTS) {
     const list = getChallengesForExperiment(exp.id);
     assert.ok(list.length >= 2, `${exp.id} should have at least 2 challenges`);

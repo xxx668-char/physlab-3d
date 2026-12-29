@@ -5,8 +5,9 @@ import type { ExperimentPlugin } from '../types';
 
 const R_GAS = 8.314; // J/(mol·K)
 const K_B = 1.380649e-23; // J/K
+const PARTICLE_RADIUS = 0.11;
 
-interface GasParticle {
+export interface GasParticle {
   x: number;
   y: number;
   z: number;
@@ -18,6 +19,8 @@ interface GasParticle {
 interface GasExtras extends Record<string, unknown> {
   particles: GasParticle[];
   pressure: number;
+  lastTemp: number;
+  lastMolarMass: number;
 }
 
 const definition: ExperimentDefinition = {
@@ -27,23 +30,23 @@ const definition: ExperimentDefinition = {
   gradeRange: '大学一年级 · 热力学',
   branch: '热力学',
   title: '理想气体分子热运动',
-  subtitle: '三维弹性气室分子碰撞、速率染色与 PV=nRT 状态方程',
+  subtitle: '空间哈希三维球-球弹性碰撞、速率染色与 PV=nRT 状态方程',
   formula: 'PV = nRT,   vrms = √(3RT / M),   Ēk = (3/2) kBT',
   summary:
-    '在可压缩活塞 3D 玻璃气室中模拟最多 120 颗理想气体分子的弹性热运动，粒子颜色随速率从冷蓝渐变为炽红，实时校验 PV/T 守恒量与方均根速率关系。',
+    '在可拖动活塞的 3D 玻璃气室中基于空间哈希网格模拟最多 120 颗理想气体分子的真实三维球-球与器壁弹性碰撞，粒子颜色随速率从冷蓝渐变为炽红，实时校验 PV/T 守恒量与方均根速率关系。',
   learningObjectives: [
-    '从微观分子碰撞视角理解温度与平均平动动能的统计本质 Ēk = (3/2)kBT',
+    '从微观分子弹性碰撞视角理解温度与平均平动动能的统计本质 Ēk = (3/2)kBT',
     '定量验证玻意耳定律（等温压缩）、查理定律（等容升温）及 PV/T = nR',
-    '比较轻气体（如氦气）与重气体（如氮气、二氧化碳）在同温下的方均根速率差异',
+    '比较轻气体（如氦气）与重气体（如氮气）在同温下的方均根速率差异',
   ],
   procedureSteps: [
-    '运行默认常温氮气 (300K) 预设，观察模拟压力表读数与 PV/T 守恒值。',
-    '将温度 T 升至 750K 或将摩尔质量降至 4 g/mol（氦气），观察分子整体偏红且速率剧增。',
-    '保持温度不变，缩小容器体积 V 从 6.0L 压缩至 2.4L，记录压强 P 的反比例升高。',
+    '运行默认常温氮气 (300K) 预设，观察模拟压力表读数与分子三维弹性互撞。',
+    '直接在 3D 视口左右拖动黄铜活塞压缩气室容积 V，记录压强 P 的反比例升高。',
+    '切换高温氦气 (750K, M=4 g/mol) 预设，观察粒子整体偏红且速率剧增。',
   ],
   inquiryQuestions: [
     '在相同温度下，氢气和氧气的平均分子平动动能相同吗？它们的方均根速率呢？',
-    '为什么绝热快速压缩活塞会使容器内气体温度显著升高？',
+    '分子间弹性碰撞如何促使系统自发趋近麦克斯韦-玻尔兹曼速率分布？',
   ],
   parameters: [
     { key: 'tempK', label: '热力学温度', symbol: 'T', unit: 'K', min: 100, max: 900, step: 10, defaultValue: 300, decimals: 0 },
@@ -69,11 +72,10 @@ const definition: ExperimentDefinition = {
 
 function computeThermo(params: ParamValues) {
   const T = Math.max(50, params.tempK ?? 300);
-  const V = Math.max(0.5, params.volumeBox ?? 4.5); // L
+  const V = Math.max(0.5, params.volumeBox ?? 4.5);
   const count = Math.max(10, Math.min(MAX_GAS_PARTICLES, Math.round(params.particleCount ?? 60)));
-  const M = Math.max(1, params.molarMass ?? 28) * 1e-3; // kg/mol
-  const n = (count / 60) * 0.2; // mol scaled linearly with sample count
-  // Since V is in L (1e-3 m^3), n*R*T / V gives kPa directly
+  const M = Math.max(1, params.molarMass ?? 28) * 1e-3;
+  const n = (count / 60) * 0.2;
   const pressure = (n * R_GAS * T) / V;
   const vRms = Math.sqrt((3 * R_GAS * T) / M);
   const avgEk = 1.5 * K_B * T * 1e21;
@@ -86,13 +88,94 @@ function getBoxBounds(vol: number) {
   return { halfX: boxW / 2 - 0.14, minY: 0.4, maxY: 3.1, halfZ: 1.35 };
 }
 
-// Deterministic seeded LCG so tests and initial state are reproducible
 function createSeededRand(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (1664525 * s + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+/**
+ * Spatial Hash Grid equal-mass 3D elastic sphere-sphere collision solver.
+ * Strictly conserves linear momentum vector and total kinetic energy per collision.
+ */
+export function resolveGasSphereCollisions(
+  particles: GasParticle[],
+  radius = PARTICLE_RADIUS,
+): number {
+  const minDist = radius * 2;
+  const minDistSq = minDist * minDist;
+  const cellSize = minDist * 1.25;
+  const grid = new Map<string, number[]>();
+
+  const cellKey = (cx: number, cy: number, cz: number) => `${cx},${cy},${cz}`;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const cx = Math.floor(p.x / cellSize);
+    const cy = Math.floor(p.y / cellSize);
+    const cz = Math.floor(p.z / cellSize);
+    const k = cellKey(cx, cy, cz);
+    const bucket = grid.get(k);
+    if (bucket) bucket.push(i);
+    else grid.set(k, [i]);
+  }
+
+  let collisions = 0;
+  for (let i = 0; i < particles.length; i++) {
+    const a = particles[i];
+    const cx = Math.floor(a.x / cellSize);
+    const cy = Math.floor(a.y / cellSize);
+    const cz = Math.floor(a.z / cellSize);
+
+    for (let dxC = -1; dxC <= 1; dxC++) {
+      for (let dyC = -1; dyC <= 1; dyC++) {
+        for (let dzC = -1; dzC <= 1; dzC++) {
+          const bucket = grid.get(cellKey(cx + dxC, cy + dyC, cz + dzC));
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (j <= i) continue;
+            const b = particles[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const dz = a.z - b.z;
+            const distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq > 1e-10 && distSq < minDistSq) {
+              const dist = Math.sqrt(distSq);
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const nz = dz / dist;
+
+              const rvx = a.vx - b.vx;
+              const rvy = a.vy - b.vy;
+              const rvz = a.vz - b.vz;
+              const vn = rvx * nx + rvy * ny + rvz * nz;
+
+              if (vn < 0) {
+                // Equal-mass elastic impulse: swap normal velocity component
+                a.vx -= vn * nx;
+                a.vy -= vn * ny;
+                a.vz -= vn * nz;
+                b.vx += vn * nx;
+                b.vy += vn * ny;
+                b.vz += vn * nz;
+                collisions += 1;
+              }
+
+              const halfOverlap = (minDist - dist) * 0.5;
+              a.x += nx * halfOverlap;
+              a.y += ny * halfOverlap;
+              a.z += nz * halfOverlap;
+              b.x -= nx * halfOverlap;
+              b.y -= ny * halfOverlap;
+              b.z -= nz * halfOverlap;
+            }
+          }
+        }
+      }
+    }
+  }
+  return collisions;
 }
 
 function createInitialState(params: ParamValues): SimState {
@@ -117,7 +200,12 @@ function createInitialState(params: ParamValues): SimState {
     });
   }
 
-  base.extras = { particles, pressure: thermo.pressure } satisfies GasExtras;
+  base.extras = {
+    particles,
+    pressure: thermo.pressure,
+    lastTemp: thermo.T,
+    lastMolarMass: params.molarMass ?? 28,
+  } satisfies GasExtras;
   base.statusText = `理想气体平衡 (${thermo.T}K)`;
   return base;
 }
@@ -126,53 +214,74 @@ function step(prev: SimState, params: ParamValues, dt: number): SimState {
   const thermo = computeThermo(params);
   const bounds = getBoxBounds(thermo.V);
   const prevExt = (prev.extras ?? createInitialState(params).extras) as GasExtras;
+  const molarMass = params.molarMass ?? 28;
   const targetVisSpeed = Math.max(0.8, Math.min(6.8, thermo.vRms / 150));
 
-  // Measure current RMS visual speed to gently rescale when T or M changes
-  let sumSq = 0;
-  for (const p of prevExt.particles) {
-    sumSq += p.vx * p.vx + p.vy * p.vy + p.vz * p.vz;
+  const needsThermostat =
+    Math.abs((prevExt.lastTemp ?? thermo.T) - thermo.T) > 1e-4 ||
+    Math.abs((prevExt.lastMolarMass ?? molarMass) - molarMass) > 1e-4;
+
+  let rescale = 1;
+  if (needsThermostat) {
+    let sumSq = 0;
+    for (const p of prevExt.particles) {
+      sumSq += p.vx * p.vx + p.vy * p.vy + p.vz * p.vz;
+    }
+    const curRms = Math.sqrt(sumSq / Math.max(1, prevExt.particles.length));
+    rescale = curRms > 0.05 ? targetVisSpeed / curRms : 1;
   }
-  const curRms = Math.sqrt(sumSq / Math.max(1, prevExt.particles.length));
-  const rescale = curRms > 0.05 ? targetVisSpeed / curRms : 1;
 
   const nextParticles: GasParticle[] = prevExt.particles.map((p) => {
-    let vx = p.vx * rescale;
-    let vy = p.vy * rescale;
-    let vz = p.vz * rescale;
-    let x = p.x + vx * dt;
-    let y = p.y + vy * dt;
-    let z = p.z + vz * dt;
-
-    if (x > bounds.halfX) {
-      x = bounds.halfX;
-      vx = -Math.abs(vx);
-    } else if (x < -bounds.halfX) {
-      x = -bounds.halfX;
-      vx = Math.abs(vx);
-    }
-    if (y > bounds.maxY) {
-      y = bounds.maxY;
-      vy = -Math.abs(vy);
-    } else if (y < bounds.minY) {
-      y = bounds.minY;
-      vy = Math.abs(vy);
-    }
-    if (z > bounds.halfZ) {
-      z = bounds.halfZ;
-      vz = -Math.abs(vz);
-    } else if (z < -bounds.halfZ) {
-      z = -bounds.halfZ;
-      vz = Math.abs(vz);
-    }
-
-    return { x, y, z, vx, vy, vz };
+    const vx = p.vx * rescale;
+    const vy = p.vy * rescale;
+    const vz = p.vz * rescale;
+    return {
+      x: p.x + vx * dt,
+      y: p.y + vy * dt,
+      z: p.z + vz * dt,
+      vx,
+      vy,
+      vz,
+    };
   });
+
+  // Resolve real 3D elastic sphere-sphere collisions via spatial hash grid
+  resolveGasSphereCollisions(nextParticles, PARTICLE_RADIUS);
+
+  // Resolve elastic container wall bounces
+  for (const p of nextParticles) {
+    if (p.x > bounds.halfX) {
+      p.x = bounds.halfX;
+      p.vx = -Math.abs(p.vx);
+    } else if (p.x < -bounds.halfX) {
+      p.x = -bounds.halfX;
+      p.vx = Math.abs(p.vx);
+    }
+    if (p.y > bounds.maxY) {
+      p.y = bounds.maxY;
+      p.vy = -Math.abs(p.vy);
+    } else if (p.y < bounds.minY) {
+      p.y = bounds.minY;
+      p.vy = Math.abs(p.vy);
+    }
+    if (p.z > bounds.halfZ) {
+      p.z = bounds.halfZ;
+      p.vz = -Math.abs(p.vz);
+    } else if (p.z < -bounds.halfZ) {
+      p.z = -bounds.halfZ;
+      p.vz = Math.abs(p.vz);
+    }
+  }
 
   return {
     ...prev,
     t: prev.t + dt,
-    extras: { particles: nextParticles, pressure: thermo.pressure } satisfies GasExtras,
+    extras: {
+      particles: nextParticles,
+      pressure: thermo.pressure,
+      lastTemp: thermo.T,
+      lastMolarMass: molarMass,
+    } satisfies GasExtras,
     statusText:
       thermo.pressure > 350
         ? '高压警戒状态'

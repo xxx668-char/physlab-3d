@@ -4,9 +4,11 @@ import {
   createContactShadowDisc,
   createGhostTrailManager,
   createMeterDialTexture,
+  createRibbonTrail,
   createRulerTexture,
   SharedLabMaterials,
 } from './materials';
+import { createFluxPulseMaterial, createSolarCoronaMaterial } from './shaders';
 import type { ApparatusHandle } from '../experiments/types';
 
 const _dir = new THREE.Vector3();
@@ -643,13 +645,16 @@ export function buildLorentzApparatus(mats: SharedLabMaterials): ApparatusHandle
     group.add(strut);
   }
 
-  // Uniform Vertical Magnetic Field Vectors (B arrows pointing +Y)
+  // Uniform Vertical Magnetic Field Vectors (B arrows + animated flux pulse tubes)
   const bArrows: THREE.ArrowHelper[] = [];
+  const fluxHandle = createFluxPulseMaterial(0x38bdf8, mats.isSoftwareGl);
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI * 2) / 8;
+    const fx = Math.cos(a) * 3.1;
+    const fz = Math.sin(a) * 3.1;
     const arrow = new THREE.ArrowHelper(
       new THREE.Vector3(0, 1, 0),
-      new THREE.Vector3(Math.cos(a) * 3.1, 0.85, Math.sin(a) * 3.1),
+      new THREE.Vector3(fx, 0.85, fz),
       3.8,
       0x38bdf8,
       0.42,
@@ -657,6 +662,12 @@ export function buildLorentzApparatus(mats: SharedLabMaterials): ApparatusHandle
     );
     group.add(arrow);
     bArrows.push(arrow);
+
+    if (i % 2 === 0) {
+      const fCurve = new THREE.LineCurve3(new THREE.Vector3(fx, 0.55, fz), new THREE.Vector3(fx, 5.05, fz));
+      const fTube = new THREE.Mesh(new THREE.TubeGeometry(fCurve, 16, 0.032, 6, false), fluxHandle.material);
+      group.add(fTube);
+    }
   }
 
   // Particle Emitter Nozzle at origin
@@ -694,14 +705,10 @@ export function buildLorentzApparatus(mats: SharedLabMaterials): ApparatusHandle
   group.add(velArrow);
   group.add(forceArrow);
 
-  // Helical Trajectory Ribbon Line
+  // Helical Trajectory Glowing Ribbon
   const maxPts = 280;
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
-  trailGeo.setDrawRange(0, 0);
-  const trailMat = new THREE.LineBasicMaterial({ color: 0x60a5fa });
-  const trailLine = new THREE.Line(trailGeo, trailMat);
-  group.add(trailLine);
+  const ribbon = createRibbonTrail(maxPts, 0x60a5fa, mats.isSoftwareGl);
+  group.add(ribbon.group);
 
   group.add(createContactShadowDisc(4.8, mats.shadowTex));
 
@@ -716,9 +723,9 @@ export function buildLorentzApparatus(mats: SharedLabMaterials): ApparatusHandle
 
       particleMat.color.setHex(isPos ? 0x3b82f6 : 0xf43f5e);
       particleMat.emissive.setHex(isPos ? 0x2563eb : 0xe11d48);
-      trailMat.color.setHex(isPos ? 0x60a5fa : 0xfb7185);
+      ribbon.setColor(isPos ? 0x60a5fa : 0xfb7185);
+      fluxHandle.setTime(state.t, 0.6 + B * 0.55);
 
-      // Scale visual chamber coordinates cleanly
       const scale = 0.62;
       const px = state.pos.x * scale;
       const py = Math.max(0.35, state.pos.y * scale + 0.6);
@@ -749,16 +756,15 @@ export function buildLorentzApparatus(mats: SharedLabMaterials): ApparatusHandle
         a.setLength(3.6 * bScale, 0.4, 0.19);
       }
 
-      const attr = trailGeo.getAttribute('position') as THREE.BufferAttribute;
-      const count = Math.min(state.trail.length, maxPts);
-      for (let i = 0; i < count; i++) {
-        const pt = state.trail[i];
-        attr.setXYZ(i, pt.x * scale, Math.max(0.35, pt.y * scale + 0.6), pt.z * scale);
-      }
-      attr.needsUpdate = true;
-      trailGeo.setDrawRange(0, count);
+      ribbon.update(
+        state.trail.map((pt) => ({
+          x: pt.x * scale,
+          y: Math.max(0.35, pt.y * scale + 0.6),
+          z: pt.z * scale,
+        })),
+      );
     },
-    captureGhostTrail: () => ghosts.captureFromLine(trailLine),
+    captureGhostTrail: () => ghosts.captureFromLine(ribbon.primaryLine),
     clearGhostTrails: () => ghosts.clear(),
   };
 }
@@ -797,14 +803,10 @@ export function buildKeplerApparatus(mats: SharedLabMaterials): ApparatusHandle 
     }),
   );
   starGroup.add(starCore);
+  const coronaHandle = createSolarCoronaMaterial(mats.isSoftwareGl);
   const corona = new THREE.Mesh(
-    new THREE.SphereGeometry(1.02, 24, 24),
-    new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
-    }),
+    new THREE.SphereGeometry(1.18, 28, 28),
+    coronaHandle.material,
   );
   starGroup.add(corona);
   const starMount = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 0.72, 16), mats.brass);
@@ -856,16 +858,10 @@ export function buildKeplerApparatus(mats: SharedLabMaterials): ApparatusHandle 
   group.add(velArrow);
   group.add(gravArrow);
 
-  // Orbit Trajectory Line
+  // Orbit Trajectory Glowing Ribbon
   const maxPts = 280;
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
-  trailGeo.setDrawRange(0, 0);
-  const trailLine = new THREE.Line(
-    trailGeo,
-    new THREE.LineBasicMaterial({ color: 0x60a5fa }),
-  );
-  group.add(trailLine);
+  const ribbon = createRibbonTrail(maxPts, 0x60a5fa, mats.isSoftwareGl);
+  group.add(ribbon.group);
 
   // Swept Equal-Area Sector Fan (Kepler's Second Law visualization)
   const maxSectorTris = 30;
@@ -893,6 +889,7 @@ export function buildKeplerApparatus(mats: SharedLabMaterials): ApparatusHandle 
     group,
     update(state) {
       const orbitY = 0.8;
+      coronaHandle.setTime(state.t);
       planetGroup.position.set(state.pos.x, orbitY, state.pos.z);
       planetGroup.rotation.y += 0.03;
 
@@ -912,15 +909,7 @@ export function buildKeplerApparatus(mats: SharedLabMaterials): ApparatusHandle 
         gravArrow.setLength(Math.min(2.6, 5.2 / Math.max(1.2, r)), 0.36, 0.18);
       }
 
-      // Update trajectory
-      const attr = trailGeo.getAttribute('position') as THREE.BufferAttribute;
-      const count = Math.min(state.trail.length, maxPts);
-      for (let i = 0; i < count; i++) {
-        const pt = state.trail[i];
-        attr.setXYZ(i, pt.x, orbitY, pt.z);
-      }
-      attr.needsUpdate = true;
-      trailGeo.setDrawRange(0, count);
+      ribbon.update(state.trail.map((pt) => ({ x: pt.x, y: orbitY, z: pt.z })));
 
       // Update equal-area swept sector triangles
       const sAttr = sectorGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -937,7 +926,7 @@ export function buildKeplerApparatus(mats: SharedLabMaterials): ApparatusHandle 
       sAttr.needsUpdate = true;
       sectorGeo.setDrawRange(0, triCount * 3);
     },
-    captureGhostTrail: () => ghosts.captureFromLine(trailLine),
+    captureGhostTrail: () => ghosts.captureFromLine(ribbon.primaryLine),
     clearGhostTrails: () => ghosts.clear(),
   };
 }

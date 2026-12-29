@@ -6,6 +6,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Crosshair,
   ImageDown,
   Layers,
   Maximize2,
@@ -28,6 +29,8 @@ import { createDataSample, createInitialState, stepSimulation } from '../physics
 import { DataSample, ExperimentId, ParamValues, SimState } from '../physics/types';
 import {
   createGridFloorTexture,
+  createLabNameplate,
+  createProtractorTexture,
   createSharedLabMaterials,
   detectSoftwareWebGL,
   disposeObject3D,
@@ -68,6 +71,38 @@ function buildApparatus(
   return getExperimentPlugin(expId).buildApparatus(mats, maxAnisotropy);
 }
 
+function mountLabNameplate(
+  scene: THREE.Scene,
+  apparatus: ApparatusHandle,
+  expId: ExperimentId,
+  mats: SharedLabMaterials,
+  maxAnisotropy: number,
+  visible: boolean,
+): THREE.Group {
+  const exp = EXPERIMENT_MAP[expId];
+  const nameplate = createLabNameplate(exp.title, exp.formula, mats, maxAnisotropy);
+  apparatus.group.updateWorldMatrix(true, true);
+  const box = new THREE.Box3();
+  const meshBox = new THREE.Box3();
+  apparatus.group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && mesh.visible && !mesh.userData.isContactShadow) {
+      meshBox.setFromObject(mesh);
+      if (!meshBox.isEmpty()) box.union(meshBox);
+    }
+  });
+  if (!box.isEmpty()) {
+    const center = box.getCenter(new THREE.Vector3());
+    const frontZ = Math.max(2.2, Math.min(4.2, box.max.z + 0.5));
+    nameplate.position.set(center.x, 0.02, frontZ);
+  } else {
+    nameplate.position.set(0, 0.02, 3.2);
+  }
+  nameplate.visible = visible;
+  scene.add(nameplate);
+  return nameplate;
+}
+
 export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
   experimentId,
   params,
@@ -90,6 +125,12 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [showVectors, setShowVectors] = useState(true);
   const [showRuler, setShowRuler] = useState(true);
+  const [showInstruments, setShowInstruments] = useState(false);
+  const [probeCoords, setProbeCoords] = useState<{ x: number; y: number; z: number }>({
+    x: 1.5,
+    y: 1.8,
+    z: 0,
+  });
   const [supportsGhost, setSupportsGhost] = useState(false);
   const [ghostCount, setGhostCount] = useState(0);
   const [dragHint, setDragHint] = useState<string | null>(null);
@@ -112,6 +153,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
   const onParamChangeRef = useRef(onParamChange);
   const showVectorsRef = useRef(showVectors);
   const showRulerRef = useRef(showRuler);
+  const showInstrumentsRef = useRef(showInstruments);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const toastTimerRef = useRef<number | null>(null);
@@ -129,6 +171,8 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
     rulerGrid: THREE.GridHelper;
+    instrumentsGroup: THREE.Group;
+    nameplate: THREE.Group | null;
     mats: SharedLabMaterials;
     protectedMats: Set<THREE.Material>;
     maxAnisotropy: number;
@@ -193,12 +237,23 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     const bridge = sceneBridgeRef.current;
     if (!bridge) return;
     bridge.rulerGrid.visible = showRuler;
+    if (bridge.nameplate) {
+      bridge.nameplate.visible = showRuler;
+    }
     if (bridge.apparatus) {
       bridge.apparatus.setOverlayOptions?.({ showVectors, showRuler });
       bridge.apparatus.update(simStateRef.current, paramsRef.current);
       applyVectorVisibility(bridge.apparatus.group, showVectors);
     }
   }, [showVectors, showRuler]);
+
+  useEffect(() => {
+    showInstrumentsRef.current = showInstruments;
+    const bridge = sceneBridgeRef.current;
+    if (bridge) {
+      bridge.instrumentsGroup.visible = showInstruments;
+    }
+  }, [showInstruments]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -270,7 +325,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -294,8 +349,8 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1424);
-    scene.fog = new THREE.FogExp2(0x0d1424, 0.014);
+    scene.background = new THREE.Color(0x0b1220);
+    scene.fog = new THREE.FogExp2(0x0b1220, 0.013);
 
     // Studio IBL environment map (identical across GPU & Software WebGL)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -316,11 +371,11 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
       camGoalTargetRef.current = null;
     });
 
-    // Warm/cool 3-point studio lighting rig
-    const hemiLight = new THREE.HemisphereLight(0xc7ddf7, 0x1e293b, 0.95);
+    // Warm/cool 3-point studio lighting rig (retuned to eliminate washed-out highlights)
+    const hemiLight = new THREE.HemisphereLight(0xb8d4f5, 0x162033, 0.72);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff3e0, 2.0);
+    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
     keyLight.position.set(12, 18, 14);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -335,7 +390,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.95);
     rimLight.position.set(-14, 10, -12);
     scene.add(rimLight);
 
@@ -359,7 +414,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     rulerGrid.visible = showRulerRef.current;
     scene.add(rulerGrid);
 
-    const mats = createSharedLabMaterials(isSoftwareGl);
+    const mats = createSharedLabMaterials(isSoftwareGl, maxAnisotropy);
     const protectedMats = new Set<THREE.Material>([
       mats.brass,
       mats.brushedSteel,
@@ -375,6 +430,75 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
       mats.opticalLens,
     ]);
 
+    // Virtual 3D Measuring Instruments: Graduated Protractor + Draggable Coordinate Probe
+    const instrumentsGroup = new THREE.Group();
+    instrumentsGroup.visible = showInstrumentsRef.current;
+
+    const protractorGroup = new THREE.Group();
+    protractorGroup.position.set(0, 1.35, 0.08);
+    const protractorTex = createProtractorTexture(maxAnisotropy);
+    const protractorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.6, 2.3),
+      new THREE.MeshBasicMaterial({
+        map: protractorTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    protractorMesh.renderOrder = 10;
+    protractorGroup.add(protractorMesh);
+    const protractorKnob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.brass);
+    protractorKnob.position.set(0, -1.06, 0.04);
+    protractorGroup.add(protractorKnob);
+    instrumentsGroup.add(protractorGroup);
+
+    const probeGroup = new THREE.Group();
+    probeGroup.position.set(1.5, 1.8, 0);
+    const probeSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 18, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 1.15,
+        roughness: 0.2,
+      }),
+    );
+    probeGroup.add(probeSphere);
+    const probeCrossMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.024, 0.024), probeCrossMat);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.64, 0.024), probeCrossMat);
+    probeGroup.add(crossH);
+    probeGroup.add(crossV);
+    instrumentsGroup.add(probeGroup);
+    scene.add(instrumentsGroup);
+
+    const probeDragHandle: DragHandleSpec = {
+      object: probeGroup,
+      cursor: 'grab',
+      hint: '拖动 3D 坐标探针测量空间坐标 (x, y, z)',
+      dragPlaneNormal: new THREE.Vector3(0, 0, 1),
+      onDrag(worldPoint) {
+        const nx = Math.max(-12, Math.min(12, Math.round(worldPoint.x * 100) / 100));
+        const ny = Math.max(0.05, Math.min(12, Math.round(worldPoint.y * 100) / 100));
+        const nz = Math.max(-12, Math.min(12, Math.round(worldPoint.z * 100) / 100));
+        probeGroup.position.set(nx, ny, nz);
+        setProbeCoords({ x: nx, y: ny, z: nz });
+      },
+    };
+
+    const protractorDragHandle: DragHandleSpec = {
+      object: protractorKnob,
+      cursor: 'grab',
+      hint: '拖动量角器黄铜原点平移测角基准',
+      dragPlaneNormal: new THREE.Vector3(0, 0, 1),
+      onDrag(worldPoint) {
+        const nx = Math.max(-10, Math.min(10, worldPoint.x));
+        const ny = Math.max(1.06, Math.min(10, worldPoint.y + 1.06));
+        protractorGroup.position.set(nx, ny, protractorGroup.position.z);
+      },
+    };
+
     const initialApparatus = buildApparatus(expIdRef.current, mats, maxAnisotropy);
     scene.add(initialApparatus.group);
     initialApparatus.setOverlayOptions?.({
@@ -383,6 +507,14 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     });
     initialApparatus.update(simStateRef.current, paramsRef.current);
     applyVectorVisibility(initialApparatus.group, showVectorsRef.current);
+    const initialNameplate = mountLabNameplate(
+      scene,
+      initialApparatus,
+      expIdRef.current,
+      mats,
+      maxAnisotropy,
+      showRulerRef.current,
+    );
     setSupportsGhost(Boolean(initialApparatus.captureGhostTrail));
 
     sceneBridgeRef.current = {
@@ -391,6 +523,8 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
       camera,
       controls,
       rulerGrid,
+      instrumentsGroup,
+      nameplate: initialNameplate,
       mats,
       protectedMats,
       maxAnisotropy,
@@ -417,7 +551,10 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     };
 
     const pickDragHandle = (ev: PointerEvent): DragHandleSpec | null => {
-      const handles = sceneBridgeRef.current?.apparatus?.getDragHandles?.() ?? [];
+      const appHandles = sceneBridgeRef.current?.apparatus?.getDragHandles?.() ?? [];
+      const handles = showInstrumentsRef.current
+        ? [probeDragHandle, protractorDragHandle, ...appHandles]
+        : appHandles;
       if (handles.length === 0) return null;
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
@@ -681,12 +818,19 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
         scene.remove(sceneBridgeRef.current.apparatus.group);
         disposeObject3D(sceneBridgeRef.current.apparatus.group, protectedMats);
       }
+      if (sceneBridgeRef.current?.nameplate) {
+        scene.remove(sceneBridgeRef.current.nameplate);
+        disposeObject3D(sceneBridgeRef.current.nameplate, protectedMats);
+      }
+      scene.remove(instrumentsGroup);
+      disposeObject3D(instrumentsGroup, protectedMats);
       floor.geometry.dispose();
       floorMat.dispose();
       floorTex.dispose();
       rulerGrid.geometry.dispose();
       (rulerGrid.material as THREE.Material).dispose();
       protectedMats.forEach((m) => m.dispose());
+      mats.proceduralMaps.forEach((t) => t.dispose());
       mats.shadowTex.dispose();
       envTex.dispose();
       renderer.dispose();
@@ -707,6 +851,11 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
       bridge.scene.remove(bridge.apparatus.group);
       disposeObject3D(bridge.apparatus.group, bridge.protectedMats);
     }
+    if (bridge.nameplate) {
+      bridge.scene.remove(bridge.nameplate);
+      disposeObject3D(bridge.nameplate, bridge.protectedMats);
+      bridge.nameplate = null;
+    }
 
     simStateRef.current = createInitialState(experimentId, paramsRef.current);
     lastSampleTimeRef.current = 0;
@@ -720,6 +869,14 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
     nextApp.update(simStateRef.current, paramsRef.current);
     applyVectorVisibility(nextApp.group, showVectorsRef.current);
     bridge.apparatus = nextApp;
+    bridge.nameplate = mountLabNameplate(
+      bridge.scene,
+      nextApp,
+      experimentId,
+      bridge.mats,
+      bridge.maxAnisotropy,
+      showRulerRef.current,
+    );
     setSupportsGhost(Boolean(nextApp.captureGhostTrail));
     setGhostCount(0);
     setDragHint(null);
@@ -891,7 +1048,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
       )}
 
       {/* Minimal Top-Left Experiment Spec Header (solid rgba surface, no backdrop-filter over WebGL) */}
-      <div className="pointer-events-none absolute top-3 left-3 sm:top-4 sm:left-4 z-10 max-w-[min(420px,calc(100%-12rem))]">
+      <div className="pointer-events-none absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-1.5 max-w-[min(420px,calc(100%-12rem))]">
         <div className="rounded-lg border border-slate-700/80 bg-[#0F172A]/90 px-3 py-2 sm:px-4 sm:py-3 text-slate-100">
           <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
             <span>{expText.stageLabel}</span>
@@ -912,6 +1069,15 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
             <span className={`font-medium ${statusColorClass}`}>{hudStatus.statusText}</span>
           </div>
         </div>
+
+        {/* Virtual Coordinate Probe Telemetry Pill (stacked cleanly below HUD, zero dock overlap) */}
+        {showInstruments && (
+          <div className="w-fit rounded-lg border border-amber-500/40 bg-[#0F172A]/92 px-2.5 py-1 text-[11px] font-mono tabular-nums text-amber-200">
+            <span className="text-amber-400 font-sans font-medium mr-1.5">探针</span>
+            x={probeCoords.x.toFixed(2)}m · y={probeCoords.y.toFixed(2)}m · z={probeCoords.z.toFixed(2)}m · |r|=
+            {Math.hypot(probeCoords.x, probeCoords.y, probeCoords.z).toFixed(2)}m
+          </div>
+        )}
       </div>
 
       {/* Top-Right Multipurpose 3D Viewport Toolbox */}
@@ -932,7 +1098,7 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
         <button
           type="button"
           onClick={() => setShowRuler((v) => !v)}
-          title="切换坐标网格与标尺"
+          title="切换坐标网格、标尺与实验铭牌"
           aria-pressed={showRuler}
           className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
             showRuler ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
@@ -940,6 +1106,19 @@ export const PhysicsViewport3D: React.FC<PhysicsViewport3DProps> = ({
         >
           <Ruler className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">标尺</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowInstruments((v) => !v)}
+          title="切换虚拟量角器与三维坐标探针"
+          aria-pressed={showInstruments}
+          className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+            showInstruments ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+        >
+          <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">量具</span>
         </button>
 
         {supportsGhost && (

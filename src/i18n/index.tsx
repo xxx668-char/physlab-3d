@@ -93,6 +93,48 @@ const EXP_EN_MAP: Record<
     stageLabel: 'University',
     branch: 'Thermodynamics',
   },
+  prism: {
+    title: 'Optical Prism Dispersion & TIR',
+    subtitle: 'Snell refraction, Cauchy 7-color spectrum & critical angle',
+    stageLabel: 'High School',
+    branch: 'Optics',
+  },
+  'ac-generator': {
+    title: 'AC Generator & Magnetic Flux',
+    subtitle: 'Rotating armature, slip rings & live sine oscilloscope',
+    stageLabel: 'High School',
+    branch: 'E&M',
+  },
+  pulley: {
+    title: 'Pulley System & Efficiency',
+    subtitle: 'Multi-strand mechanical advantage & dynamic rope tension',
+    stageLabel: 'Middle School',
+    branch: 'Mechanics',
+  },
+  'newtons-cradle': {
+    title: "Newton's Cradle Momentum Chain",
+    subtitle: '5-sphere symmetric elastic impulse & energy conservation',
+    stageLabel: 'High School',
+    branch: 'Mechanics',
+  },
+  doppler: {
+    title: 'Doppler Effect & Mach Cone',
+    subtitle: 'Moving acoustic wavefronts, frequency shift & shock cone',
+    stageLabel: 'High School',
+    branch: 'Waves',
+  },
+  rutherford: {
+    title: 'Rutherford Alpha Scattering',
+    subtitle: 'Coulomb hyperbolic orbits & large-angle backscattering',
+    stageLabel: 'University',
+    branch: 'Modern Physics',
+  },
+  'quantum-well': {
+    title: '1D Infinite Quantum Well',
+    subtitle: 'Complex stationary wavefunction helix & quantized levels',
+    stageLabel: 'University',
+    branch: 'Modern Physics',
+  },
 };
 
 const DICT: Record<Locale, Record<string, string>> = {

@@ -28,6 +28,13 @@ const EXPECTED_ORDER = [
   'induction',
   'waves',
   'gas',
+  'prism',
+  'ac-generator',
+  'pulley',
+  'newtons-cradle',
+  'doppler',
+  'rutherford',
+  'quantum-well',
 ];
 
 function createMockPlugin(id: string, definitionId = id): ExperimentPlugin {
@@ -68,10 +75,10 @@ function createMockPlugin(id: string, definitionId = id): ExperimentPlugin {
   };
 }
 
-test('all 14 built-in experiments are registered in exact order with complete definitions', () => {
+test('all 21 built-in experiments are registered in exact order with complete definitions', () => {
   const ids = EXPERIMENTS.map((e) => e.id);
   assert.deepEqual(ids, EXPECTED_ORDER);
-  assert.equal(experimentRegistry.list().length, 14);
+  assert.equal(experimentRegistry.list().length, 21);
 
   for (const id of EXPECTED_ORDER) {
     assert.equal(experimentRegistry.has(id), true);

@@ -1,7 +1,7 @@
 {
   "name": "physlab-3d",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "格物实验室 / PhysLab 3D — 开源全学段 3D 物理教学仿真平台",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/physics/engines.test.ts src/utils/exportData.test.ts src/experiments/registry.test.ts src/experiments/extended.test.ts src/utils/milestone3.test.ts"
+    "test": "tsx --test src/physics/engines.test.ts src/utils/exportData.test.ts src/experiments/registry.test.ts src/experiments/extended.test.ts src/utils/milestone3.test.ts src/experiments/v2.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -28,7 +28,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"

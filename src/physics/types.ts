@@ -14,7 +14,14 @@ export type BuiltinExperimentId =
   | 'incline'
   | 'induction'
   | 'waves'
-  | 'gas';
+  | 'gas'
+  | 'prism'
+  | 'ac-generator'
+  | 'pulley'
+  | 'newtons-cradle'
+  | 'doppler'
+  | 'rutherford'
+  | 'quantum-well';
 
 export type ExperimentId = BuiltinExperimentId | (string & {});
 
